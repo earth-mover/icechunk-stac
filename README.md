@@ -1,0 +1,108 @@
+# icechunk-stac
+
+A STAC catalog stored in an Icechunk 3 repository and searched with the repository's
+own secondary indexes. The Python API follows `pystac-client` and returns `pystac`
+objects.
+
+**Status: pre-alpha.** The API and the storage layout can change without notice.
+
+## Requirements
+
+`icechunk-stac` needs an `icechunk` build with spec version 3 repositories, secondary
+indexes, and spatial indexes (the `xz2` transform and `Intersects` queries). No
+released version of `icechunk` has these yet, so installing from PyPI alone does not
+give a working setup: `import icechunk_stac` raises an `ImportError` that says so.
+
+## Install
+
+```sh
+pip install icechunk-stac                    # core
+pip install 'icechunk-stac[xarray,shapely]'  # open item data, search by geometry
+```
+
+## Mapping
+
+| STAC | Icechunk |
+| --- | --- |
+| Catalog | root group; attributes are the Catalog JSON |
+| Collection | group `/{collection}`; attributes are the Collection JSON |
+| Item | group `/{collection}/{partition}/{id}`; attributes are the Item JSON (no `links`) |
+| Asset with data | Zarr array in the item group; `href` is its name, type `application/vnd+zarr` |
+
+The partition defaults to `YYYY/MM/DD` of the item's datetime (or start_datetime).
+Links are rebuilt on read. The catalog creates these indexes over item groups:
+`stac:id`, `stac:collection`, `stac:datetime`, `stac:start_datetime`,
+`stac:end_datetime` (timestamps), `stac:bbox` (an `xz2` spatial index), and
+`stac:prop:{name}` for the properties you choose.
+
+[docs/design.md](docs/design.md) describes how each search parameter maps to an
+index query.
+
+## Usage
+
+```python
+import icechunk as ic
+import icechunk_stac
+
+repo = ic.Repository.create(ic.local_filesystem_storage("/tmp/cat"), spec_version=3)
+cat = icechunk_stac.Catalog.create(
+    repo,
+    id="my-catalog",
+    description="Scenes",
+    property_indexes={"eo:cloud_cover": "float64", "platform": "string"},
+)
+with cat.transaction(message="ingest") as tx:   # commits on exit
+    tx.add_collection(collection)                # a pystac.Collection
+    tx.add_item(item)                            # metadata only
+    tx.add_item(other, data=dataset)             # an xarray.Dataset or {name: ndarray}
+
+cat = icechunk_stac.Catalog.open(repo, branch="main")   # or tag= / snapshot_id=
+s = cat.search(
+    bbox=[2.2, 48.8, 2.5, 48.9],
+    datetime="2024-06-01/2024-06-30",
+    query={"eo:cloud_cover": {"lt": 20}},
+    limit=100,
+)
+s.matched()                 # a count query when the indexes answer everything
+for item in s.items(): ...  # pystac.Item; also pages(), item_collection(), items_as_dicts()
+cat.get_item("S2B_...", collection="sentinel-2-l2a")
+cat.open_dataset(item)      # the item's arrays as an xarray Dataset
+```
+
+Search parameters:
+
+| Parameter | Accepts | Notes |
+| --- | --- | --- |
+| `ids`, `collections` | strings | |
+| `bbox` | 4 or 6 numbers | Matched against item bboxes. West > east crosses the antimeridian. |
+| `intersects` | GeoJSON or `__geo_interface__` | Exact geometry test; needs shapely. |
+| `datetime` | instants, `a/b`, `../b`, `a/..`, datetimes, 2-tuples, partial dates | Matches `datetime` in the closed interval, or an overlapping `start_datetime`/`end_datetime`. |
+| `query` | `eq`, `neq`, `lt`, `lte`, `gt`, `gte`, `in` | Indexed properties use the index; others are filtered in Python. |
+| `limit`, `max_items` | integers | Page size and total cap. |
+
+Not supported: `sortby` (results come in node-key order), `fields`, CQL2 `filter`,
+and the string form of `query`.
+
+## Development
+
+Install into an environment that already has a suitable `icechunk` build (see
+Requirements). `--no-deps` keeps the installer from replacing that build with a
+release from PyPI.
+
+```sh
+pip install --no-deps -e .
+pip install pystac pytest xarray shapely
+python -m pytest -q
+python examples/demo.py                          # 50,000 items
+python examples/demo.py --items 500000 --keep
+```
+
+The demo builds a synthetic Sentinel-2 / Landsat catalog on local storage (a temp
+directory unless `--repo PATH`), runs a set of searches, and checks each against a
+brute-force scan of the generated items, exiting non-zero on a mismatch. It also
+reports timings and storage requests, opens one item's data, and prints index
+statistics.
+
+## License
+
+Apache-2.0. See [LICENSE](LICENSE).

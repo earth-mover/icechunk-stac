@@ -1,0 +1,12 @@
+# Changelog
+
+## 0.0.1 (unreleased)
+
+First release with code. Version 0.0.0 was an empty placeholder.
+
+- `Catalog`: create or open a STAC catalog in an Icechunk 3 repository; read
+  collections and items; open an item's arrays with xarray.
+- `Transaction`: add, update and delete collections and items, with optional array
+  data, in one commit.
+- `Catalog.search`: search by `ids`, `collections`, `bbox`, `intersects`, `datetime`
+  and `query`, with paging, following the `pystac-client` interface.
