@@ -1019,3 +1019,35 @@ def test_asset_href(world: World) -> None:
     # absolute hrefs are left alone
     absolute = {"href": "s3://b/k.tif", "type": "image/tiff"}
     assert hook("/c/i", "k", absolute) is None
+
+
+def test_collection_validation() -> None:
+    repo = ic.Repository.create(ic.in_memory_storage(), spec_version=3)
+    cat = ist.Catalog.create(repo, id="t", description="d")
+    with_href = collection("a")
+    with_href.extra_fields["item_assets"] = {
+        "B04": {"href": "B04", "type": ist.ZARR_MEDIA_TYPE, "roles": ["data"]}
+    }
+    no_bbox = collection("b")
+    no_bbox.extent.spatial.bboxes = []
+    bad_bbox = collection("c")
+    bad_bbox.extent.spatial.bboxes = [[0.0, 0.0, math.nan, 1.0]]
+    no_interval = collection("d")
+    no_interval.extent.temporal.intervals = []
+    with cat.transaction(message="x") as tx:
+        with pytest.raises(ValueError, match=r"item_assets\['B04'\] has an href"):
+            tx.add_collection(with_href)
+        with pytest.raises(ValueError, match=r"spatial\.bbox"):
+            tx.add_collection(no_bbox)
+        with pytest.raises(ValueError, match=r"spatial\.bbox"):
+            tx.update_collection(bad_bbox)
+        with pytest.raises(ValueError, match=r"temporal\.interval"):
+            tx.add_collection(no_interval)
+        good = collection("good")
+        good.extra_fields["item_assets"] = {
+            "B04": {"type": ist.ZARR_MEDIA_TYPE, "roles": ["data"], "title": "red"}
+        }
+        tx.add_collection(good)
+    stored = cat.get_collection("good")
+    assert stored is not None
+    assert stored.to_dict()["item_assets"]["B04"]["title"] == "red"

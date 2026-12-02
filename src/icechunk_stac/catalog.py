@@ -11,7 +11,7 @@ import datetime
 import math
 from collections.abc import Callable, Iterable, Mapping
 from types import TracebackType
-from typing import TYPE_CHECKING, Any, Self, TypeGuard, cast
+from typing import TYPE_CHECKING, Any, NoReturn, Self, TypeGuard, cast
 
 import icechunk as ic
 import numpy as np
@@ -519,6 +519,61 @@ def _check_bbox(item: pystac.Item) -> None:
         raise ValueError(f"item {item.id!r}: bbox south {south} is above north {north}")
 
 
+def _is_finite_number(v: object) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def _check_collection(collection_id: str, d: Mapping[str, Any]) -> None:
+    """Cheap structural checks of a Collection's JSON (no JSON schema)."""
+
+    def fail(msg: str) -> NoReturn:
+        raise ValueError(f"collection {collection_id!r}: {msg}")
+
+    extent = d.get("extent")
+    if not isinstance(extent, Mapping):
+        fail("needs an extent")
+    bboxes = (extent.get("spatial") or {}).get("bbox")
+    if (
+        not isinstance(bboxes, list)
+        or not bboxes
+        or not all(
+            isinstance(b, list) and len(b) in (4, 6) and all(map(_is_finite_number, b))
+            for b in bboxes
+        )
+    ):
+        fail(f"extent.spatial.bbox must be a list of 4 or 6 finite numbers: {bboxes!r}")
+    intervals = (extent.get("temporal") or {}).get("interval")
+    if (
+        not isinstance(intervals, list)
+        or not intervals
+        or not all(
+            isinstance(i, list)
+            and len(i) == 2
+            and all(t is None or isinstance(t, str) for t in i)
+            for i in intervals
+        )
+    ):
+        fail(
+            "extent.temporal.interval must be a list of [start, end] datetimes or "
+            f"nulls: {intervals!r}"
+        )
+    if not isinstance(d.get("license"), str):
+        fail(f"license must be a string: {d.get('license')!r}")
+    item_assets = d.get("item_assets")
+    if item_assets is None:
+        return
+    if not isinstance(item_assets, Mapping):
+        fail("item_assets must be an object of asset definitions")
+    for key, asset in item_assets.items():
+        if not isinstance(asset, Mapping):
+            fail(f"item_assets[{key!r}] must be an object")
+        if "href" in asset:
+            fail(
+                f"item_assets[{key!r}] has an href, which the item-assets extension "
+                "forbids: item_assets describe assets, items give their hrefs"
+            )
+
+
 def _item_time(item: pystac.Item) -> datetime.datetime:
     t = item.datetime or item.common_metadata.start_datetime
     if t is None:
@@ -618,9 +673,18 @@ class Transaction:
         self.update_collection(collection)
 
     def update_collection(self, collection: pystac.Collection) -> None:
-        """Add or replace a collection's JSON (its items are untouched)."""
+        """Add or replace a collection's JSON (its items are untouched).
+
+        The collection is checked first (`add_collection` too): a ``ValueError`` if
+        it has no valid ``extent`` (a spatial bbox of 4 or 6 finite numbers and a
+        temporal interval of two datetimes or nulls), a ``license`` that isn't a
+        string, or an ``item_assets`` entry with an ``href``, which the item-assets
+        extension forbids. There is no JSON-schema validation.
+        """
         check_name(collection.id, "collection id")
-        self._put("/" + collection.id, stored_dict(collection))
+        d = stored_dict(collection)
+        _check_collection(collection.id, d)
+        self._put("/" + collection.id, d)
         self._collections.add(collection.id)
         self._groups.add("/" + collection.id)
 

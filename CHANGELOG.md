@@ -25,6 +25,11 @@
   href, a new asset, or `None` to keep it. `icechunk_alternate()` makes a hook that
   adds an `alternate` with the array's node path (alternate-assets extension). The
   stored hrefs (relative to the item group) are unchanged by default.
+- `add_collection` / `update_collection` check collections before writing them: a
+  `ValueError` for an `item_assets` entry with an `href` (the item-assets extension
+  forbids it), a missing or malformed `extent` (spatial bbox, temporal interval), or
+  a non-string `license`. Collections that were accepted before may now be
+  rejected.
 
 ## 0.0.1 (unreleased)
 
