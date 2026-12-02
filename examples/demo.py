@@ -534,11 +534,11 @@ def run(args: argparse.Namespace, path: str) -> int:
 
     # -- index stats ----------------------------------------------------------------
     stats = cat.session.index_stats()
-    deltas = stats["deltas"]
-    print(f"── index_stats(): index trees + {len(deltas)} uncompacted deltas")
+    n_deltas = max((len(i.get("deltas", [])) for i in stats["indexes"]), default=0)
+    print(f"── index_stats(): index trees + up to {n_deltas} uncompacted deltas")
     print(f"   {'index':<26}{'entries':>9}{'delta puts':>12}{'objects':>9}{'stored':>12}")
     for idx in stats["indexes"]:
-        parts = [p for d in deltas for p in d["parts"] if p["index_id"] == idx["id"]]
+        parts = idx.get("deltas", [])
         puts = sum(p["puts"] for p in parts)
         objects = idx["objects"] + sum(p["objects"] for p in parts)
         stored = idx["stored_bytes"] + sum(p["stored_bytes"] for p in parts)
