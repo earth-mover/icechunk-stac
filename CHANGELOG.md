@@ -15,6 +15,10 @@
   (from any process) gives the next page. Pages with Python filters are filled by
   as many index reads as it takes. `max_items` doesn't apply to `page`.
 - `ItemSearch.plan` gives the compiled `Plan`.
+- `Catalog.from_session(session, repo=None, branch=None)`: a catalog over a session
+  you already hold (a server's read-only session pinned to a snapshot). Without
+  `repo` it is read-only and `transaction` raises a `ValueError`; `Catalog.repo` is
+  now optional.
 
 ## 0.0.1 (unreleased)
 

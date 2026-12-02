@@ -67,20 +67,24 @@ WRITE_BATCH = 2000
 class Catalog:
     """A STAC catalog in an Icechunk 3 repository, read at one snapshot.
 
-    Create one with `Catalog.create` or open one with `Catalog.open`. Searches see the
-    snapshot the catalog is on (`session`); a `transaction` on the catalog's branch
-    moves the catalog to the new commit.
+    Create one with `Catalog.create`, open one with `Catalog.open`, or wrap a session
+    you hold with `Catalog.from_session`. Searches see the snapshot the catalog is on
+    (`session`); a `transaction` on the catalog's branch moves the catalog to the new
+    commit. Writing needs the repository (`repo`).
     """
+
+    repo: ic.Repository | None
+    """The repository, ``None`` for a read-only catalog made by `from_session`."""
 
     def __init__(
         self,
-        repo: ic.Repository,
+        repo: ic.Repository | None,
         session: ic.Session,
         *,
         branch: str | None,
         partition: Partition = DEFAULT_PARTITION,
     ) -> None:
-        """Use `Catalog.open` or `Catalog.create`."""
+        """Use `Catalog.open`, `Catalog.create` or `Catalog.from_session`."""
         self.repo = repo
         self.branch = branch
         self.partition = partition
@@ -206,6 +210,38 @@ class Catalog:
         if branch is None and tag is None and snapshot_id is None:
             branch = "main"
         session = repo.readonly_session(branch=branch, tag=tag, snapshot_id=snapshot_id)
+        return cls(repo, session, branch=branch, partition=partition)
+
+    @classmethod
+    def from_session(
+        cls,
+        session: ic.Session,
+        *,
+        repo: ic.Repository | None = None,
+        branch: str | None = None,
+        partition: Partition = DEFAULT_PARTITION,
+    ) -> Self:
+        """The catalog in a session you already hold, without opening another.
+
+        For servers that read from one read-only session pinned to a snapshot (and
+        share it between requests): every read and search sees that snapshot.
+
+        Parameters
+        ----------
+        session
+            A session on a snapshot whose root group is a STAC catalog, normally a
+            read-only one. Searches go through the indexes, which don't see a
+            writable session's uncommitted changes.
+        repo
+            The session's repository. Without it the catalog is read-only:
+            `transaction` raises a `ValueError`.
+        branch
+            The branch `transaction` writes to by default (it is not taken from the
+            session). After a commit to it, the catalog moves to the branch's new
+            head, as with `Catalog.open`.
+        partition
+            See `Catalog.open`.
+        """
         return cls(repo, session, branch=branch, partition=partition)
 
     # -- reading ---------------------------------------------------------------------
@@ -394,14 +430,23 @@ class Catalog:
     def transaction(self, branch: str | None = None, *, message: str) -> "Transaction":
         """A context manager writing to `branch` (the catalog's branch by default) and
         committing on a normal exit; an exception discards the changes."""
+        self._writable_repo()
         branch = branch or self.branch
         if branch is None:
             raise ValueError("the catalog is not on a branch: pass one")
         return Transaction(self, branch, message)
 
+    def _writable_repo(self) -> ic.Repository:
+        if self.repo is None:
+            raise ValueError(
+                "the catalog has no repository to write to: it was made from a "
+                "session alone; pass repo= to Catalog.from_session"
+            )
+        return self.repo
+
     def _committed(self, branch: str) -> None:
         if branch == self.branch:
-            self._set_session(self.repo.readonly_session(branch))
+            self._set_session(self._writable_repo().readonly_session(branch))
 
     def __repr__(self) -> str:
         where = self.branch or self.session.snapshot_id
@@ -475,7 +520,7 @@ class Transaction:
         self.catalog = catalog
         self.branch = branch
         self.message = message
-        self.session: ic.Session = catalog.repo.writable_session(branch)
+        self.session: ic.Session = catalog._writable_repo().writable_session(branch)
         self.snapshot_id: str | None = None
         self._store = self.session.store
         self._pending: dict[str, bytes] = {}

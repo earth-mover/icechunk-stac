@@ -927,3 +927,36 @@ def test_page_is_stateless(world: World) -> None:
         s.page(after="not-a-path")
     with pytest.raises(ValueError, match="limit"):
         s.page(0)
+
+
+def test_from_session(world: World) -> None:
+    snapshot = world.catalog.session.snapshot_id
+    session = world.repo.readonly_session(snapshot_id=snapshot)
+    cat = ist.Catalog.from_session(session)
+    assert cat.session is session and cat.repo is None and cat.branch is None
+    assert cat.search().paths() == world.catalog.search().paths()
+    assert cat.get_item("edge-lo") is not None
+    with pytest.raises(ValueError, match="repo="):
+        cat.transaction(message="x")
+    with pytest.raises(ValueError, match="not a STAC Catalog"):
+        ist.Catalog.from_session(
+            ic.Repository.create(ic.in_memory_storage(), spec_version=3).readonly_session(
+                "main"
+            )
+        )
+    # with the repository, it can write; a commit to its branch moves it
+    repo = ic.Repository.create(ic.in_memory_storage(), spec_version=3)
+    ist.Catalog.create(repo, id="t", description="d")
+    pinned = repo.readonly_session("main")
+    writer = ist.Catalog.from_session(pinned, repo=repo)
+    with pytest.raises(ValueError, match="not on a branch"):
+        writer.transaction(message="x")
+    with writer.transaction("main", message="x") as tx:
+        tx.add_collection(collection("sentinel"))
+    assert writer.session is pinned  # not on the branch: it stays where it was
+    assert writer.get_collection("sentinel", missing_ok=True) is None
+    on_main = ist.Catalog.from_session(pinned, repo=repo, branch="main")
+    with on_main.transaction(message="y") as tx:
+        tx.add_item(edge_items()[0])
+    assert on_main.session is not pinned
+    assert on_main.search().matched() == 1

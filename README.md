@@ -57,6 +57,7 @@ with cat.transaction(message="ingest") as tx:   # commits on exit
     tx.add_item(other, data=dataset)             # an xarray.Dataset or {name: ndarray}
 
 cat = icechunk_stac.Catalog.open(repo, branch="main")   # or tag= / snapshot_id=
+cat = icechunk_stac.Catalog.from_session(session)       # a session you hold; read-only
 s = cat.search(
     bbox=[2.2, 48.8, 2.5, 48.9],
     datetime="2024-06-01/2024-06-30",
