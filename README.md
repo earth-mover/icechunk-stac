@@ -72,6 +72,28 @@ cat.get_item("S2B_...", collection="sentinel-2-l2a")
 cat.open_dataset(item)      # the item's arrays as an xarray Dataset
 ```
 
+### Asset hrefs
+
+An asset written with `data=` is a Zarr array in the item group, stored with an href
+relative to the item (`"B04"`), which a STAC client can't follow. The dict-producing
+methods (`get_item_dict`, `page_as_dicts`, `items_as_dicts`, `pages_as_dicts`,
+`item_collection_as_dict`) and the STAC API take an `asset_href` hook to publish
+them:
+
+```python
+def asset_href(item_path, key, asset):   # item_path: the item's node path
+    if icechunk_stac.assets.is_relative_href(asset.get("href")):
+        return f"https://tiles.example.com{item_path}/{asset['href']}"  # new href
+    return None                                                         # keep it
+
+cat.get_item_dict("S2B_...", asset_href=asset_href)
+s.page_as_dicts(asset_href=icechunk_stac.icechunk_alternate(repository="s3://bucket/cat"))
+```
+
+The hook returns a new href, a whole new asset dict, or `None` to keep the asset as
+stored (the default without a hook). `icechunk_alternate(repository=..., href=...)`
+keeps (or sets) the href and adds `alternate.icechunk` with the array's node path.
+
 Search parameters:
 
 | Parameter | Accepts | Notes |

@@ -41,6 +41,7 @@ from icechunk_stac._layout import (
     START_INDEX,
     ZARR_MEDIA_TYPE,
 )
+from icechunk_stac.assets import AssetHref, icechunk_alternate
 from icechunk_stac.catalog import DEFAULT_PARTITION, Catalog, Partition, Transaction
 from icechunk_stac.search import (
     NOTHING,
@@ -62,6 +63,7 @@ __all__ = [
     "PROPERTY_INDEX_PREFIX",
     "START_INDEX",
     "ZARR_MEDIA_TYPE",
+    "AssetHref",
     "Catalog",
     "ItemPage",
     "ItemSearch",
@@ -71,4 +73,5 @@ __all__ = [
     "Transaction",
     "__version__",
     "compile_search",
+    "icechunk_alternate",
 ]

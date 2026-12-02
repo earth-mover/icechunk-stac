@@ -41,6 +41,7 @@ from icechunk_stac._layout import (
     stac_dict,
     stored_dict,
 )
+from icechunk_stac.assets import AssetHref, publish_assets
 from icechunk_stac.search import ItemSearch, compile_search
 
 if TYPE_CHECKING:
@@ -336,6 +337,24 @@ class Catalog:
             migrate=False,
             preserve_dict=False,
         )
+
+    def get_item_dict(
+        self,
+        item_id: str,
+        collection: str | None = None,
+        *,
+        asset_href: AssetHref | None = None,
+    ) -> dict[str, Any] | None:
+        """`get_item` as the STAC JSON dict, its assets rewritten by `asset_href`
+        (see `icechunk_stac.assets`); ``None`` if there is no such item."""
+        q: ic.Query = ic.Eq(ID_INDEX, item_id)
+        if collection is not None:
+            q = q & ic.Eq(COLLECTION_INDEX, collection)
+        recs = self.session.query(q, "records", limit=1)
+        if not recs:
+            return None
+        path, doc = recs[0]
+        return publish_assets(path, stac_dict(path, doc["attributes"]), asset_href)
 
     def search(
         self,

@@ -19,6 +19,12 @@
   you already hold (a server's read-only session pinned to a snapshot). Without
   `repo` it is read-only and `transaction` raises a `ValueError`; `Catalog.repo` is
   now optional.
+- Asset hrefs on output: the dict-producing methods (`page_as_dicts`,
+  `items_as_dicts`, `pages_as_dicts`, `item_collection_as_dict`, and the new
+  `Catalog.get_item_dict`) take `asset_href(item_path, key, asset)`, returning a new
+  href, a new asset, or `None` to keep it. `icechunk_alternate()` makes a hook that
+  adds an `alternate` with the array's node path (alternate-assets extension). The
+  stored hrefs (relative to the item group) are unchanged by default.
 
 ## 0.0.1 (unreleased)
 

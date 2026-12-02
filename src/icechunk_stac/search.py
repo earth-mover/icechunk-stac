@@ -28,6 +28,7 @@ from icechunk_stac._query import (
     python_predicate,
 )
 from icechunk_stac._time import format_ns, parse_interval
+from icechunk_stac.assets import AssetHref, publish_assets
 
 if TYPE_CHECKING:
     from icechunk_stac.catalog import Catalog
@@ -391,11 +392,17 @@ class ItemSearch:
         return ItemPage([self._item(r) for r in recs], [r[0] for r in recs], nxt)
 
     def page_as_dicts(
-        self, limit: int | None = None, after: str | None = None
+        self,
+        limit: int | None = None,
+        after: str | None = None,
+        *,
+        asset_href: AssetHref | None = None,
     ) -> ItemPage[dict[str, Any]]:
-        """`page`, with the items as STAC JSON dicts."""
+        """`page`, with the items as STAC JSON dicts, their assets rewritten by
+        `asset_href` (see `icechunk_stac.assets`)."""
         recs, nxt = self._page(limit, after)
-        return ItemPage([self._dict(r) for r in recs], [r[0] for r in recs], nxt)
+        items = [self._dict(r, asset_href) for r in recs]
+        return ItemPage(items, [r[0] for r in recs], nxt)
 
     def _item(self, rec: Record) -> pystac.Item:
         return pystac.Item.from_dict(
@@ -403,9 +410,9 @@ class ItemSearch:
         )
 
     @staticmethod
-    def _dict(rec: Record) -> dict[str, Any]:
+    def _dict(rec: Record, asset_href: AssetHref | None = None) -> dict[str, Any]:
         path, doc = rec
-        return stac_dict(path, doc["attributes"])
+        return publish_assets(path, stac_dict(path, doc["attributes"]), asset_href)
 
     def matched(self) -> int:
         """The number of matching items, ignoring `max_items`.
@@ -425,10 +432,14 @@ class ItemSearch:
         for page in self._record_pages():
             yield pystac.ItemCollection([self._item(r) for r in page], clone_items=False)
 
-    def pages_as_dicts(self) -> Iterator[dict[str, Any]]:
-        """Pages as GeoJSON FeatureCollection dicts."""
+    def pages_as_dicts(
+        self, *, asset_href: AssetHref | None = None
+    ) -> Iterator[dict[str, Any]]:
+        """Pages as GeoJSON FeatureCollection dicts, assets rewritten by
+        `asset_href`."""
         for page in self._record_pages():
-            yield {"type": "FeatureCollection", "features": [self._dict(r) for r in page]}
+            features = [self._dict(r, asset_href) for r in page]
+            yield {"type": "FeatureCollection", "features": features}
 
     def items(self) -> Iterator[pystac.Item]:
         """The matching items, at most `max_items`."""
@@ -436,19 +447,26 @@ class ItemSearch:
             for r in page:
                 yield self._item(r)
 
-    def items_as_dicts(self) -> Iterator[dict[str, Any]]:
-        """The matching items as STAC JSON dicts."""
+    def items_as_dicts(
+        self, *, asset_href: AssetHref | None = None
+    ) -> Iterator[dict[str, Any]]:
+        """The matching items as STAC JSON dicts, assets rewritten by `asset_href`
+        (see `icechunk_stac.assets`)."""
         for page in self._record_pages():
             for r in page:
-                yield self._dict(r)
+                yield self._dict(r, asset_href)
 
     def item_collection(self) -> pystac.ItemCollection:
         """All matching items (at most `max_items`) in one collection."""
         return pystac.ItemCollection(list(self.items()), clone_items=False)
 
-    def item_collection_as_dict(self) -> dict[str, Any]:
-        """All matching items as one FeatureCollection dict."""
-        return {"type": "FeatureCollection", "features": list(self.items_as_dicts())}
+    def item_collection_as_dict(
+        self, *, asset_href: AssetHref | None = None
+    ) -> dict[str, Any]:
+        """All matching items as one FeatureCollection dict, assets rewritten by
+        `asset_href`."""
+        features = list(self.items_as_dicts(asset_href=asset_href))
+        return {"type": "FeatureCollection", "features": features}
 
     def paths(self) -> list[str]:
         """The node paths of the matching items (at most `max_items`).

@@ -960,3 +960,62 @@ def test_from_session(world: World) -> None:
         tx.add_item(edge_items()[0])
     assert on_main.session is not pinned
     assert on_main.search().matched() == 1
+
+
+def test_asset_href(world: World) -> None:
+    cat = world.catalog
+    path = cat.item_path(world.data_item)
+    # no hook: the stored, relative href
+    d = cat.get_item_dict(world.data_item)
+    assert d is not None and d["assets"]["red"]["href"] == "red"
+    assert cat.get_item_dict("nope") is None
+    calls: list[tuple[str, str]] = []
+
+    def to_url(item_path: str, key: str, asset: dict[str, Any]) -> str:
+        calls.append((item_path, key))
+        return f"https://data.example.com{item_path}/{asset['href']}"
+
+    d = cat.get_item_dict(world.data_item, "sentinel", asset_href=to_url)
+    assert d is not None and calls == [(path, "red")]
+    assert d["assets"]["red"] == {
+        "href": f"https://data.example.com{path}/red",
+        "type": ist.ZARR_MEDIA_TYPE,
+        "roles": ["data"],
+    }
+    s = cat.search(ids=[world.data_item, "edge-lo"])
+    for features in (
+        s.page_as_dicts(asset_href=to_url).items,
+        list(s.items_as_dicts(asset_href=to_url)),
+        s.item_collection_as_dict(asset_href=to_url)["features"],
+        next(s.pages_as_dicts(asset_href=to_url))["features"],
+    ):
+        by_id = {f["id"]: f for f in features}
+        assert by_id[world.data_item]["assets"]["red"]["href"].startswith("https://")
+        assert by_id["edge-lo"].get("assets") == {}
+    # the hook may return a whole asset, or None to keep one
+    d = cat.get_item_dict(world.data_item, asset_href=lambda p, k, a: {"href": "x"})
+    assert d is not None and d["assets"] == {"red": {"href": "x"}}
+    d = cat.get_item_dict(world.data_item, asset_href=lambda p, k, a: None)
+    assert d is not None and d["assets"]["red"]["href"] == "red"
+    with pytest.raises(TypeError, match="expected a str"):
+        cat.get_item_dict(world.data_item, asset_href=lambda p, k, a: 1)  # type: ignore[arg-type,return-value]
+    # the alternate convention: the array's node path in the repository
+    hook = ist.icechunk_alternate(repository="s3://bucket/cat")
+    d = cat.get_item_dict(world.data_item, asset_href=hook)
+    assert d is not None
+    red = d["assets"]["red"]
+    assert red["href"] == "red"
+    assert red["alternate"] == {
+        "icechunk": {
+            "href": f"{path}/red",
+            "type": ist.ZARR_MEDIA_TYPE,
+            "icechunk:repository": "s3://bucket/cat",
+        }
+    }
+    assert ist.assets.ALTERNATE_ASSETS_EXTENSION in d["stac_extensions"]
+    hook = ist.icechunk_alternate(href=lambda p, k, a: f"https://x/{k}")
+    d = cat.get_item_dict(world.data_item, asset_href=hook)
+    assert d is not None and d["assets"]["red"]["href"] == "https://x/red"
+    # absolute hrefs are left alone
+    absolute = {"href": "s3://b/k.tif", "type": "image/tiff"}
+    assert hook("/c/i", "k", absolute) is None
