@@ -101,7 +101,9 @@ class Catalog:
             name: (index, "timestamp") for name, index in BUILTIN_PROPERTY_INDEXES.items()
         }
         for name, d in indexes.items():
-            if name.startswith(PROPERTY_INDEX_PREFIX):
+            if name.startswith(PROPERTY_INDEX_PREFIX) and isinstance(
+                d, ic.IndexDefinition
+            ):
                 prop = name.removeprefix(PROPERTY_INDEX_PREFIX)
                 prop_indexes[prop] = (name, d.value_type)
         self._property_indexes = prop_indexes

@@ -16,7 +16,7 @@ def test_parse_instant() -> None:
     assert T0 == int(dt.datetime(2024, 3, 1, tzinfo=UTC).timestamp()) * NS
     assert parse_instant("2024-03-01T01:00:00+01:00") == T0
     assert parse_instant("2024-03-01T00:00:00") == T0  # naive is UTC
-    assert parse_instant(dt.datetime(2024, 3, 1)) == T0  # noqa: DTZ001
+    assert parse_instant(dt.datetime(2024, 3, 1)) == T0
     assert parse_instant("2024-03-01T00:00:00.000000001Z") == T0 + 1
     assert parse_instant("2024-03-01t00:00:00.5z") == T0 + NS // 2
     for bad in ("2024-13-01T00:00:00Z", "yesterday", "2024-03-01T00:00:00.0000000001Z"):
