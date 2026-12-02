@@ -65,6 +65,8 @@ s = cat.search(
 )
 s.matched()                 # a count query when the indexes answer everything
 for item in s.items(): ...  # pystac.Item; also pages(), item_collection(), items_as_dicts()
+page = s.page(limit=50)     # one page: page.items, page.next (a token, or None)
+page = s.page(limit=50, after=page.next)   # stateless: works from another process
 cat.get_item("S2B_...", collection="sentinel-2-l2a")
 cat.open_dataset(item)      # the item's arrays as an xarray Dataset
 ```
@@ -79,6 +81,12 @@ Search parameters:
 | `datetime` | instants, `a/b`, `../b`, `a/..`, datetimes, 2-tuples, partial dates | Matches `datetime` in the closed interval, or an overlapping `start_datetime`/`end_datetime` (that part is left out of the query when no item has one). |
 | `query` | `eq`, `neq`, `lt`, `lte`, `gt`, `gte`, `in` | Indexed properties use the index; others are filtered in Python. |
 | `limit`, `max_items` | integers | Page size and total cap. |
+
+`page()` / `page_as_dicts()` page without state: the token is the node path of the
+page's last item, and items come in node-key order, so the next page is read after
+it. Tokens are positions, valid in any snapshot; pin the snapshot (open the catalog
+with `snapshot_id=`) for pages that neither miss nor repeat items as the catalog
+changes.
 
 To run searches with your own paging (in a server, say), compile them with
 `icechunk_stac.compile_search(cat.property_indexes, bbox=..., ...)`: the `Plan` it

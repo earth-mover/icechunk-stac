@@ -856,3 +856,74 @@ def test_has_intervals(world: World) -> None:
     s = cat.search(datetime=(LO, HI))
     assert "stac:start_datetime" in str(s.index_query)
     assert "span-covers" in {i.id for i in s.items()}
+
+
+def follow(s: ist.ItemSearch, limit: int, *, as_dicts: bool = False) -> list[list[str]]:
+    """The paths of every page of `s`, following the tokens."""
+    pages: list[list[str]] = []
+    token = None
+    while True:
+        if as_dicts:
+            dpage = s.page_as_dicts(limit, after=token)
+            assert [d["id"] for d in dpage.items] == [
+                p.rsplit("/", 1)[1] for p in dpage.paths
+            ]
+            paths, token = dpage.paths, dpage.next
+        else:
+            page = s.page(limit, after=token)
+            assert [i.id for i in page.items] == [p.rsplit("/", 1)[1] for p in page.paths]
+            paths, token = page.paths, page.next
+        pages.append(paths)
+        if token is None:
+            return pages
+        assert token == paths[-1]
+
+
+@pytest.mark.parametrize("fetch", [1, 7, 2000])
+def test_page_tokens(world: World, fetch: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ist.search, "FETCH", fetch)
+    monkeypatch.setattr(ist.search, "SCAN_BATCH", fetch + 3)
+    expected = world.oracle.search()
+    s = world.catalog.search(limit=50)
+    pages = follow(s, 50)
+    assert [len(p) for p in pages[:-1]] == [50] * (len(pages) - 1)
+    assert [p for page in pages for p in page] == expected
+    assert follow(s, 50, as_dicts=True) == pages
+    # an exact multiple: the last full page has no token, so no empty page follows
+    assert follow(s, len(expected)) == [expected]
+    half = len(expected) // 2
+    assert len(expected) % 2 == 0
+    assert follow(s, half) == [expected[:half], expected[half:]]
+    # with a Python filter, each page is filled by as many reads as it takes
+    q = {"view:off_nadir": {"lt": 7}}
+    expected_q = world.oracle.search(query=q)
+    s = world.catalog.search(query=q, limit=13)
+    pages = follow(s, 13)
+    assert all(len(p) == 13 for p in pages[:-1]) and 0 < len(pages[-1]) <= 13
+    assert [p for page in pages for p in page] == expected_q
+    sparse = {"view:off_nadir": {"gt": 14.5}}
+    expected_sparse = world.oracle.search(query=sparse)
+    assert 0 < len(expected_sparse) < len(world.oracle.items) // 10
+    assert follow(world.catalog.search(query=sparse), 2) == [
+        expected_sparse[i : i + 2] for i in range(0, len(expected_sparse), 2)
+    ]
+
+
+def test_page_is_stateless(world: World) -> None:
+    s = world.catalog.search(collections=["landsat"], limit=10)
+    first = s.page()
+    assert len(first.items) == 10 and first.next is not None
+    # another catalog object (another process, say) on the same snapshot resumes it
+    other = ist.Catalog.open(world.repo, snapshot_id=world.catalog.session.snapshot_id)
+    second = other.search(collections=["landsat"]).page(10, after=first.next)
+    expected = world.oracle.search(collections=["landsat"])
+    assert first.paths + second.paths == expected[:20]
+    # max_items caps pages() and items(), not page(): a token carries no count
+    capped = world.catalog.search(collections=["landsat"], max_items=5)
+    assert len(capped.page(10).items) == 10
+    nothing = world.catalog.search(ids=[])
+    assert nothing.page() == ist.ItemPage([], [], None)
+    with pytest.raises(ValueError, match="page token"):
+        s.page(after="not-a-path")
+    with pytest.raises(ValueError, match="limit"):
+        s.page(0)

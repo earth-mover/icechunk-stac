@@ -73,6 +73,9 @@ non-indexed `query` operators are the filters); otherwise it reads and filters
 every candidate. Pages are read with `limit` + `after`, in batches of at least 2000
 records that double up to 50,000 while the reader keeps going (see "Engine notes").
 Results are in node-key order (by collection, partition, id), not by datetime.
+`page(limit, after)` is the stateless form: it reads `limit + 1` matches after the
+node path `after` (larger batches with Python filters), returns `limit`, and gives
+the last one's path as the next token when the extra match exists.
 `sortby`, `fields`, `filter` (CQL2) and the string form of `query` are not
 supported.
 

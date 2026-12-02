@@ -42,7 +42,14 @@ from icechunk_stac._layout import (
     ZARR_MEDIA_TYPE,
 )
 from icechunk_stac.catalog import DEFAULT_PARTITION, Catalog, Partition, Transaction
-from icechunk_stac.search import NOTHING, ItemSearch, Nothing, Plan, compile_search
+from icechunk_stac.search import (
+    NOTHING,
+    ItemPage,
+    ItemSearch,
+    Nothing,
+    Plan,
+    compile_search,
+)
 
 __all__ = [
     "BBOX_INDEX",
@@ -56,6 +63,7 @@ __all__ = [
     "START_INDEX",
     "ZARR_MEDIA_TYPE",
     "Catalog",
+    "ItemPage",
     "ItemSearch",
     "Nothing",
     "Partition",

@@ -9,6 +9,12 @@
   `stac:datetime` alone. `Catalog.has_intervals` (from index statistics, read once
   per snapshot) is `False` when no item has a `start_datetime`/`end_datetime`, and
   `Catalog.search` passes it on.
+- `ItemSearch.page(limit, after)` and `page_as_dicts(...)`: stateless, resumable
+  paging. They return an `ItemPage` (`items`, `paths`, `next`); `next` is the node
+  path of the page's last item when more follow, and passing it back as `after`
+  (from any process) gives the next page. Pages with Python filters are filled by
+  as many index reads as it takes. `max_items` doesn't apply to `page`.
+- `ItemSearch.plan` gives the compiled `Plan`.
 
 ## 0.0.1 (unreleased)
 

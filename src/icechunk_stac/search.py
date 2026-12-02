@@ -1,6 +1,7 @@
 """Item search: STAC API search parameters compiled to an index query, plus the
 filters the indexes can't express, evaluated in Python on the returned items."""
 
+import itertools
 import math
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
@@ -31,7 +32,7 @@ from icechunk_stac._time import format_ns, parse_interval
 if TYPE_CHECKING:
     from icechunk_stac.catalog import Catalog
 
-__all__ = ["NOTHING", "ItemSearch", "Nothing", "Plan", "compile_search"]
+__all__ = ["NOTHING", "ItemPage", "ItemSearch", "Nothing", "Plan", "compile_search"]
 
 type Record = tuple[str, dict[str, Any]]
 type Residual = Callable[[dict[str, Any]], bool]
@@ -119,6 +120,19 @@ def _on_properties(pred: Callable[[Mapping[str, Any]], bool]) -> Residual:
         return pred(attrs.get("properties") or {})
 
     return residual
+
+
+@dataclass(frozen=True)
+class ItemPage[T]:
+    """One page of a search, from `ItemSearch.page` or `ItemSearch.page_as_dicts`."""
+
+    items: list[T]
+    """The page's items, `pystac.Item` or STAC JSON dicts, in node-key order."""
+    paths: list[str]
+    """The items' node paths."""
+    next: str | None
+    """The token of the next page (the node path of the page's last item), ``None``
+    when no item follows."""
 
 
 @dataclass
@@ -281,6 +295,11 @@ class ItemSearch:
         self.max_items = max_items
 
     @property
+    def plan(self) -> Plan:
+        """The compiled search."""
+        return self._plan
+
+    @property
     def index_query(self) -> ic.Query | None:
         """The index query the search runs (``None`` if it matches nothing)."""
         q = self._plan.query
@@ -289,27 +308,36 @@ class ItemSearch:
     @property
     def index_only(self) -> bool:
         """Whether the indexes answer the whole search, with no filter in Python."""
-        return not self._plan.residuals
+        return self._plan.index_only
 
-    def _keep(self, rec: Record) -> bool:
-        attrs = rec[1]["attributes"]
-        return all(r(attrs) for r in self._plan.residuals)
+    def _matches(
+        self, after: str | None, batch: int, cap: int | None = None
+    ) -> Iterator[Record]:
+        """The matching records after node path `after` (from the start if ``None``),
+        in node-key order.
 
-    def _records(self, batch: int) -> Iterator[list[Record]]:
-        """Batches of matching records (filtered, so possibly short or empty), all of
-        them, read `batch` at a time with ``after`` paging."""
+        Records are read `batch` at a time with ``after`` paging, the batch doubling
+        up to `SCAN_BATCH` while the reader keeps reading. `cap` is the most records
+        the reader will take: without a Python filter, no more are read.
+        """
         q = self._plan.query
-        if isinstance(q, Nothing):
+        if isinstance(q, Nothing) or cap == 0:
             return
-        after = None
+        index_only = self._plan.index_only
         while True:
-            recs = self._session.query(q, "records", limit=batch, after=after)
-            if not recs:
+            n = batch if cap is None or not index_only else min(batch, cap)
+            recs = self._session.query(q, "records", limit=n, after=after)
+            for r in recs:
+                if index_only or self._plan.keep(r[1]["attributes"]):
+                    yield r
+            if len(recs) < n:
                 return
             after = recs[-1][0]
-            yield recs if self.index_only else [r for r in recs if self._keep(r)]
-            if len(recs) < batch:
-                return
+            if cap is not None and index_only:
+                cap -= n
+                if cap <= 0:
+                    return
+            batch = max(batch, min(2 * batch, SCAN_BATCH))
 
     def _record_pages(self) -> Iterator[list[Record]]:
         """Pages of `limit` records (the last one shorter), at most `max_items`.
@@ -318,33 +346,56 @@ class ItemSearch:
         `SCAN_BATCH`: an index query costs about as much for a short page as for a
         long one (see `FETCH`).
         """
-        remaining = math.inf if self.max_items is None else self.max_items
-        q = self._plan.query
-        if remaining == 0 or isinstance(q, Nothing):
-            return
-        buf: list[Record] = []
-        after = None
-        batch = max(self.limit, FETCH)
-        while True:
-            n = int(min(batch, max(remaining, self.limit)))
-            batch = max(batch, min(2 * batch, SCAN_BATCH))
-            if self.index_only:
-                n = int(min(n, remaining))
-            recs = self._session.query(q, "records", limit=n, after=after)
-            if recs:
-                after = recs[-1][0]
-            buf.extend(recs if self.index_only else (r for r in recs if self._keep(r)))
-            while len(buf) >= min(self.limit, remaining):
-                k = int(min(self.limit, remaining))
-                page, buf = buf[:k], buf[k:]
-                yield page
-                remaining -= k
-                if remaining == 0:
-                    return
-            if len(recs) < n:
-                break
-        if buf:
-            yield buf
+        recs = self._matches(None, max(self.limit, FETCH), self.max_items)
+        if self.max_items is not None:
+            recs = itertools.islice(recs, self.max_items)
+        while page := list(itertools.islice(recs, self.limit)):
+            yield page
+
+    def _page(
+        self, limit: int | None, after: str | None
+    ) -> tuple[list[Record], str | None]:
+        limit = self.limit if limit is None else limit
+        if limit < 1:
+            raise ValueError("limit must be at least 1")
+        if after is not None and (
+            not isinstance(after, str) or not after.startswith("/")
+        ):
+            raise ValueError(f"not a page token: {after!r}")
+        # one record past the page tells whether another page follows
+        batch = limit + 1 if self._plan.index_only else max(limit + 1, FETCH)
+        recs = list(itertools.islice(self._matches(after, batch, limit + 1), limit + 1))
+        if len(recs) > limit:
+            recs = recs[:limit]
+            return recs, recs[-1][0]
+        return recs, None
+
+    def page(
+        self, limit: int | None = None, after: str | None = None
+    ) -> ItemPage[pystac.Item]:
+        """One page of at most `limit` items (the search's `limit` by default), those
+        following the item whose node path is `after`, from the start if ``None``.
+
+        This is stateless paging for servers: the page's `ItemPage.next` token is
+        the node path of its last item when more items follow (``None`` otherwise),
+        and passing it as `after`, in this process or another, gives the next page.
+        A token is a position in node-key order, so it stays valid across snapshots,
+        but pages read from different snapshots may miss or repeat items that were
+        added, moved or deleted in between: pin the snapshot for consistent paging.
+
+        A page is full unless it is the last: with Python filters (`index_only` is
+        false), it may take several index reads to fill. `max_items` isn't applied:
+        a token carries no count, so the caller caps the total.
+        """
+        recs, nxt = self._page(limit, after)
+        return ItemPage([self._item(r) for r in recs], [r[0] for r in recs], nxt)
+
+    def page_as_dicts(
+        self, limit: int | None = None, after: str | None = None
+    ) -> ItemPage[dict[str, Any]]:
+        """`page`, with the items as STAC JSON dicts."""
+        recs, nxt = self._page(limit, after)
+        return ItemPage([self._dict(r) for r in recs], [r[0] for r in recs], nxt)
 
     def _item(self, rec: Record) -> pystac.Item:
         return pystac.Item.from_dict(
@@ -367,7 +418,7 @@ class ItemSearch:
             return 0
         if self.index_only:
             return self._session.query(q, "count")
-        return sum(len(recs) for recs in self._records(SCAN_BATCH))
+        return sum(1 for _ in self._matches(None, SCAN_BATCH))
 
     def pages(self) -> Iterator[pystac.ItemCollection]:
         """Pages of at most `limit` items, read lazily."""
