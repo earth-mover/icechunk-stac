@@ -79,3 +79,24 @@ def test_python_predicate() -> None:
     assert not python_predicate("x", "neq", 5)({"x": True})
     assert python_predicate("x", "in", ["a", 1])({"x": 1})
     assert not python_predicate("x", "in", [1])({"x": True})
+
+
+def test_public_search_compiler() -> None:
+    import icechunk_stac as ist
+    from icechunk_stac import _query, search
+
+    # public at the top level, and still where they were
+    assert ist.compile_search is search.compile_search
+    assert ist.Plan is search.Plan
+    assert ist.Nothing is search.Nothing is _query.Nothing
+    assert ist.NOTHING is search.NOTHING is _query.NOTHING
+    props = {"eo:cloud_cover": ("stac:prop:eo:cloud_cover", "float64")}
+    plan = ist.compile_search(props, query={"eo:cloud_cover": {"lt": 10}})
+    assert plan.index_only and not plan.matches_nothing
+    assert plan.keep({"properties": {}})
+    plan = ist.compile_search(props, query={"view:off_nadir": {"lt": 5}})
+    assert not plan.index_only
+    assert plan.keep({"properties": {"view:off_nadir": 1}})
+    assert not plan.keep({"properties": {"view:off_nadir": 9}})
+    plan = ist.compile_search(props, ids=[])
+    assert plan.matches_nothing and plan.query is ist.NOTHING

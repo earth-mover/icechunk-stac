@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `compile_search`, `Plan`, `Nothing` and `NOTHING` are public, at the package's top
+  level (and still in `icechunk_stac.search`), for servers that run searches with
+  their own paging. `Plan` gained `matches_nothing`, `index_only` and `keep(attrs)`.
+
 ## 0.0.1 (unreleased)
 
 First release with code. Version 0.0.0 was an empty placeholder.

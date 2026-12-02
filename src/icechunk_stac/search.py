@@ -31,7 +31,7 @@ from icechunk_stac._time import format_ns, parse_interval
 if TYPE_CHECKING:
     from icechunk_stac.catalog import Catalog
 
-__all__ = ["ItemSearch"]
+__all__ = ["NOTHING", "ItemSearch", "Nothing", "Plan", "compile_search"]
 
 type Record = tuple[str, dict[str, Any]]
 type Residual = Callable[[dict[str, Any]], bool]
@@ -123,10 +123,39 @@ def _on_properties(pred: Callable[[Mapping[str, Any]], bool]) -> Residual:
 
 @dataclass
 class Plan:
-    """A compiled search: the index query and the Python filters on its records."""
+    """A compiled search: the index query and the Python filters on its records.
+
+    `compile_search` makes one; `Catalog.search` runs one. An API server can run a
+    plan itself: query the index with `query` (unless it is `NOTHING`), and keep the
+    records whose attributes pass `keep`::
+
+        plan = compile_search(catalog.property_indexes, bbox=[0, 0, 10, 10])
+        if not plan.matches_nothing:
+            recs = session.query(plan.query, "records", limit=100)
+            items = [(p, doc) for p, doc in recs if plan.keep(doc["attributes"])]
+    """
 
     query: Leaf
+    """The index query, or `NOTHING` when the search can match no item."""
     residuals: list[Residual] = field(default_factory=list)
+    """Filters the indexes can't express, each a predicate on an item's attributes
+    (its stored STAC JSON): an `intersects` geometry's exact test, `query` operators
+    on unindexed properties."""
+
+    @property
+    def matches_nothing(self) -> bool:
+        """Whether the search can match no item (`query` is `NOTHING`)."""
+        return isinstance(self.query, Nothing)
+
+    @property
+    def index_only(self) -> bool:
+        """Whether the indexes answer the whole search, with no Python filter: a
+        ``count`` query on `query` is then the number of matches."""
+        return not self.residuals
+
+    def keep(self, attrs: dict[str, Any]) -> bool:
+        """Whether an item with attributes `attrs`, returned by `query`, matches."""
+        return all(r(attrs) for r in self.residuals)
 
 
 def compile_search(
@@ -139,8 +168,29 @@ def compile_search(
     datetime: Any = None,
     query: Any = None,
 ) -> Plan:
-    """Compile STAC item-search parameters. `property_indexes` maps a property name to
-    its ``(index name, value type)``."""
+    """Compile STAC item-search parameters to a `Plan`.
+
+    This is what `Catalog.search` runs; it is public so that servers (a STAC API, a
+    CMR-style API) can compile requests and run them with their own paging. It reads
+    nothing: the same parameters always give the same plan.
+
+    Parameters
+    ----------
+    property_indexes
+        Indexed item properties, ``{name: (index name, value type)}``, as
+        `Catalog.property_indexes` gives them. A ``query`` operator on one of them is
+        answered by its index, on any other property by a Python filter.
+    ids, collections, bbox, intersects, datetime, query
+        As in `Catalog.search`; omitted (``None``) parameters don't constrain the
+        search.
+
+    Raises
+    ------
+    ValueError, TypeError
+        A malformed parameter.
+    ImportError
+        `intersects` without shapely installed.
+    """
     parts: list[Leaf] = []
     residuals: list[Residual] = []
     if bbox is not None and intersects is not None:

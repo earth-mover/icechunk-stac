@@ -80,6 +80,11 @@ Search parameters:
 | `query` | `eq`, `neq`, `lt`, `lte`, `gt`, `gte`, `in` | Indexed properties use the index; others are filtered in Python. |
 | `limit`, `max_items` | integers | Page size and total cap. |
 
+To run searches with your own paging (in a server, say), compile them with
+`icechunk_stac.compile_search(cat.property_indexes, bbox=..., ...)`: the `Plan` it
+returns holds the index query (`plan.query`, `NOTHING` if nothing can match) and the
+Python filters to apply to the records it returns (`plan.keep(attrs)`).
+
 Not supported: `sortby` (results come in node-key order), `fields`, CQL2 `filter`,
 and the string form of `query`.
 

@@ -22,7 +22,11 @@ OPERATORS = ("eq", "neq", "lt", "lte", "gt", "gte", "in")
 
 
 class Nothing:
-    """A query matching no item (``eq`` 20.5 on an integer index, ``in`` [])."""
+    """A query matching no item (``eq`` 20.5 on an integer index, ``in`` []).
+
+    Public as `icechunk_stac.Nothing`; `NOTHING` is its one instance. An index query
+    can't express "nothing", so a `Plan` whose query is `NOTHING` must not be run.
+    """
 
     def __repr__(self) -> str:
         return "NOTHING"
