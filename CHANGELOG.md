@@ -30,6 +30,15 @@
   forbids it), a missing or malformed `extent` (spatial bbox, temporal interval), or
   a non-string `license`. Collections that were accepted before may now be
   rejected.
+- `icechunk_stac.api` (extra `icechunk-stac[api]`, FastAPI): `create_router` /
+  `create_app` serve a catalog as a STAC API: landing page, conformance,
+  collections, items per collection, an item, and item search (GET and POST, with
+  the query extension), with token paging, `numberMatched` when the indexes answer
+  the search, absolute links, a configurable prefix, optional CORS and an
+  `asset_href` hook (`api_base_url()` gives the request's API URL inside it).
+  Importing `icechunk_stac` doesn't import FastAPI.
+- `Catalog.get_collection_dict` and `Catalog.get_collection_dicts`: collections as
+  STAC JSON, without pystac.
 
 ## 0.0.1 (unreleased)
 

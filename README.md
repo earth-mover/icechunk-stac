@@ -18,6 +18,7 @@ give a working setup: `import icechunk_stac` raises an `ImportError` that says s
 ```sh
 pip install icechunk-stac                    # core
 pip install 'icechunk-stac[xarray,shapely]'  # open item data, search by geometry
+pip install 'icechunk-stac[api]'             # serve a STAC API (FastAPI)
 ```
 
 ## Mapping
@@ -119,6 +120,29 @@ Python filters to apply to the records it returns (`plan.keep(attrs)`).
 Not supported: `sortby` (results come in node-key order), `fields`, CQL2 `filter`,
 and the string form of `query`.
 
+## STAC API
+
+`icechunk_stac.api` serves a catalog as a STAC API (Core, Collections, Features,
+Item Search with GET and POST, and the Query extension):
+
+```python
+from icechunk_stac.api import create_app, create_router
+
+session = repo.readonly_session(snapshot_id=snapshot)      # pin one snapshot
+cat = icechunk_stac.Catalog.from_session(session)
+app = create_app(cat, prefix="/stac", cors=True, asset_href=asset_href)
+# or add the routes to your own app:
+my_app.include_router(create_router(cat, prefix="/stac", max_limit=500))
+```
+
+Pages are linked by `next` links carrying a `token` (in the query string for GET,
+in the body for POST) that is the node path of the page's last item; any server
+process can resume from it. Responses have `numberMatched` when the indexes answer
+the whole search. Links are absolute, from the request's base URL. `catalog` may be
+a function returning the catalog to serve, to move to a new snapshot. Inside an
+`asset_href` hook, `icechunk_stac.api.api_base_url()` is the API's URL for the
+request, for hrefs that point back into your own routes.
+
 ## Development
 
 Install into an environment that already has a suitable `icechunk` build (see
@@ -127,7 +151,7 @@ release from PyPI.
 
 ```sh
 pip install --no-deps -e .
-pip install pystac pytest xarray shapely
+pip install pystac pytest xarray shapely fastapi httpx
 python -m pytest -q
 python examples/demo.py                          # 50,000 items
 python examples/demo.py --items 500000 --keep

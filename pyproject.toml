@@ -29,7 +29,8 @@ dependencies = ["icechunk", "pystac>=1.10", "zarr>=3.1.0", "numpy"]
 [project.optional-dependencies]
 xarray = ["xarray>=2025.07.1"]
 shapely = ["shapely>=2.0"]
-test = ["pytest", "xarray>=2025.07.1", "shapely>=2.0"]
+api = ["fastapi>=0.110"]
+test = ["pytest", "xarray>=2025.07.1", "shapely>=2.0", "fastapi>=0.110", "httpx"]
 
 [project.urls]
 Repository = "https://github.com/earth-mover/icechunk-stac"

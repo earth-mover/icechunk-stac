@@ -293,6 +293,23 @@ class Catalog:
             if (c := self.get_collection(name, missing_ok=True)) is not None
         ]
 
+    def get_collection_dicts(self) -> list[dict[str, Any]]:
+        """`get_collections` as STAC JSON dicts, read without pystac."""
+        root = zarr.open_group(self.session.store, mode="r")
+        return [
+            d
+            for name in sorted(root.group_keys())
+            if (d := self.get_collection_dict(name)) is not None
+        ]
+
+    def get_collection_dict(self, collection_id: str) -> dict[str, Any] | None:
+        """The Collection JSON of `collection_id`, ``None`` if there is none."""
+        check_name(collection_id, "collection id")
+        attrs = read_attrs(self.session.store, "/" + collection_id)
+        if attrs is None or attrs.get("type") != "Collection":
+            return None
+        return stac_dict("/" + collection_id, attrs)
+
     def get_collection(
         self, collection_id: str, *, missing_ok: bool = False
     ) -> pystac.Collection | None:
