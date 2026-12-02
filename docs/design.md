@@ -53,6 +53,7 @@ Search parameters map to queries, combined with `And`:
 | `bbox` | `Intersects(stac:bbox, bbox)`: the item's bbox, not its geometry |
 | `intersects` | `Intersects` on the geometry's bounds, then an exact shapely test of the item geometry in Python (shapely required) |
 | `datetime` `[a, b]` | `Range(stac:datetime, a, b + 1 ns)` or (`Range(stac:start_datetime, …, b + 1 ns)` and `Range(stac:end_datetime, a, …)`); an open end drops that bound |
+| `datetime`, no item with an interval | `Range(stac:datetime, a, b + 1 ns)` alone, when index statistics show `stac:start_datetime` or `stac:end_datetime` has never had an entry |
 | `query` on an indexed property | `Eq` / `Range` / `Or` of them |
 | `query` on any other property | filter in Python on the returned records |
 

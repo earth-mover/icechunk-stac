@@ -97,6 +97,7 @@ class Catalog:
             raise ValueError(f"the catalog is missing its indexes {missing}")
         self.session = session
         self._attrs = attrs
+        self._has_intervals: bool | None = None
         prop_indexes: dict[str, tuple[str, str]] = {
             name: (index, "timestamp") for name, index in BUILTIN_PROPERTY_INDEXES.items()
         }
@@ -229,6 +230,19 @@ class Catalog:
         """Indexed item properties: ``{name: (index name, value type)}``."""
         return dict(self._property_indexes)
 
+    @property
+    def has_intervals(self) -> bool:
+        """Whether any item may have a ``start_datetime`` and ``end_datetime``.
+
+        ``False`` when the snapshot's ``stac:start_datetime`` or ``stac:end_datetime``
+        index has never had an entry (from `ic.Session.index_stats`); searches by
+        ``datetime`` then query only ``stac:datetime``. Read once per snapshot;
+        ``True`` whenever the statistics don't say.
+        """
+        if self._has_intervals is None:
+            self._has_intervals = _has_intervals(self.session)
+        return self._has_intervals
+
     def to_dict(self) -> dict[str, Any]:
         """The Catalog JSON."""
         return stac_dict("/", self._attrs)
@@ -336,6 +350,7 @@ class Catalog:
             intersects=intersects,
             datetime=datetime,
             query=query,
+            has_intervals=self.has_intervals,
         )
         return ItemSearch(self, plan, limit=limit, max_items=max_items)
 
@@ -391,6 +406,30 @@ class Catalog:
     def __repr__(self) -> str:
         where = self.branch or self.session.snapshot_id
         return f"<icechunk_stac.Catalog id={self.id!r} at {where!r}>"
+
+
+def _index_may_have_entries(stats: Mapping[str, Any]) -> bool:
+    """Whether an index in `ic.Session.index_stats` may hold entries: ``True`` unless
+    its tree and every delta are known to be empty."""
+    if stats.get("unsupported") or not isinstance(stats.get("entries"), int):
+        return True
+    if stats["entries"] > 0:
+        return True
+    return any(
+        d.get("puts", 1) > 0 or d.get("entries", 1) > 0 for d in stats.get("deltas", [])
+    )
+
+
+def _has_intervals(session: ic.Session) -> bool:
+    """Whether items of the session's snapshot may have start and end datetimes."""
+    try:
+        stats = {s["name"]: s for s in session.index_stats()["indexes"]}
+    except (ic.IcechunkError, KeyError, TypeError):  # an optimization: assume intervals
+        return True
+    return all(
+        name not in stats or _index_may_have_entries(stats[name])
+        for name in (START_INDEX, END_INDEX)
+    )
 
 
 def _is_dataset(data: object) -> "TypeGuard[xr.Dataset]":

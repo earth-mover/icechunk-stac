@@ -76,7 +76,7 @@ Search parameters:
 | `ids`, `collections` | strings | |
 | `bbox` | 4 or 6 numbers | Matched against item bboxes. West > east crosses the antimeridian. |
 | `intersects` | GeoJSON or `__geo_interface__` | Exact geometry test; needs shapely. |
-| `datetime` | instants, `a/b`, `../b`, `a/..`, datetimes, 2-tuples, partial dates | Matches `datetime` in the closed interval, or an overlapping `start_datetime`/`end_datetime`. |
+| `datetime` | instants, `a/b`, `../b`, `a/..`, datetimes, 2-tuples, partial dates | Matches `datetime` in the closed interval, or an overlapping `start_datetime`/`end_datetime` (that part is left out of the query when no item has one). |
 | `query` | `eq`, `neq`, `lt`, `lte`, `gt`, `gte`, `in` | Indexed properties use the index; others are filtered in Python. |
 | `limit`, `max_items` | integers | Page size and total cap. |
 

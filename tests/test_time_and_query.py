@@ -100,3 +100,32 @@ def test_public_search_compiler() -> None:
     assert not plan.keep({"properties": {"view:off_nadir": 9}})
     plan = ist.compile_search(props, ids=[])
     assert plan.matches_nothing and plan.query is ist.NOTHING
+
+
+def test_datetime_with_and_without_intervals() -> None:
+    import json
+
+    import icechunk_stac as ist
+
+    def indexes(plan: ist.Plan) -> set[str]:
+        assert not isinstance(plan.query, ist.Nothing)
+        text = json.dumps(plan.query.to_json())
+        return {
+            name
+            for name in ("datetime", "start_datetime", "end_datetime")
+            if f'"stac:{name}"' in text
+        }
+
+    both = ist.compile_search({}, datetime="2024-03")
+    assert indexes(both) == {"datetime", "start_datetime", "end_datetime"}
+    only = ist.compile_search({}, datetime="2024-03", has_intervals=False)
+    assert indexes(only) == {"datetime"}
+    assert not isinstance(only.query, ist.Nothing)
+    assert (
+        only.query.to_json()
+        == ic.Range(
+            "stac:datetime",
+            format_ns(T0),
+            format_ns(parse_instant("2024-04-01T00:00:00Z")),
+        ).to_json()
+    )

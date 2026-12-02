@@ -167,6 +167,7 @@ def compile_search(
     intersects: Any = None,
     datetime: Any = None,
     query: Any = None,
+    has_intervals: bool = True,
 ) -> Plan:
     """Compile STAC item-search parameters to a `Plan`.
 
@@ -183,6 +184,12 @@ def compile_search(
     ids, collections, bbox, intersects, datetime, query
         As in `Catalog.search`; omitted (``None``) parameters don't constrain the
         search.
+    has_intervals
+        Whether items may have a ``start_datetime`` and ``end_datetime``. A
+        `datetime` search is ``Range(stac:datetime) | (Range(stac:start_datetime) &
+        Range(stac:end_datetime))``; with ``False`` it is only the first range, a
+        cheaper query that gives the same result when those two indexes are empty
+        (`Catalog.has_intervals` tells).
 
     Raises
     ------
@@ -226,10 +233,12 @@ def compile_search(
         lo_s = None if lo is None else format_ns(lo)
         hi_s = None if hi is None else format_ns(hi + 1)  # closed end, half-open Range
         # an instant in the interval, or a [start, end] range overlapping it
-        parts.append(
-            ic.Range(DATETIME_INDEX, lo_s, hi_s)
-            | (ic.Range(START_INDEX, None, hi_s) & ic.Range(END_INDEX, lo_s, None))
-        )
+        instant: ic.Query = ic.Range(DATETIME_INDEX, lo_s, hi_s)
+        if has_intervals:
+            instant = instant | (
+                ic.Range(START_INDEX, None, hi_s) & ic.Range(END_INDEX, lo_s, None)
+            )
+        parts.append(instant)
     if query is not None:
         for name, op, value in check_query(query):
             leaf = None

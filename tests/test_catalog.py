@@ -828,3 +828,31 @@ def test_custom_partition() -> None:
         by_platform.search(limit=100).paths()
     )
     assert by_platform.search(limit=3).matched() == len(items) + 1
+
+
+def test_has_intervals(world: World) -> None:
+    def intervals(c: ist.Catalog) -> bool:
+        return c.has_intervals
+
+    assert intervals(world.catalog)  # the landsat spans
+    repo = ic.Repository.create(ic.in_memory_storage(), spec_version=3)
+    cat = ist.Catalog.create(repo, id="t", description="d")
+    instants = [i for i in edge_items() if i.datetime is not None]
+    with cat.transaction(message="x") as tx:
+        tx.add_collection(collection("sentinel"))
+        for it in instants:
+            tx.add_item(it)
+    assert not intervals(cat)
+    s = cat.search(datetime=(LO, HI))
+    assert s.index_query is not None
+    assert "stac:start_datetime" not in str(s.index_query.to_json())
+    assert {i.id for i in s.items()} == {"edge-lo", "edge-hi", "antimeridian"}
+    # an item with an interval turns the full query back on, from the next snapshot
+    span = next(i for i in edge_items() if i.id == "span-covers")
+    span.collection_id = "sentinel"
+    with cat.transaction(message="y") as tx:
+        tx.add_item(span)
+    assert intervals(cat)
+    s = cat.search(datetime=(LO, HI))
+    assert "stac:start_datetime" in str(s.index_query)
+    assert "span-covers" in {i.id for i in s.items()}
