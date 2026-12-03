@@ -36,7 +36,7 @@ Links are rebuilt on read. The catalog creates these indexes over item groups:
 `stac:end_datetime` (timestamps), `stac:bbox` (an `xz2` spatial index), and
 `stac:prop:{name}` for the properties you choose.
 
-[docs/design.md](docs/design.md) describes how each search parameter maps to an
+[docs/design.md](https://github.com/earth-mover/icechunk-stac/blob/main/docs/design.md) describes how each search parameter maps to an
 index query.
 
 ## Usage
@@ -165,4 +165,4 @@ statistics.
 
 ## License
 
-Apache-2.0. See [LICENSE](LICENSE).
+Apache-2.0. See [LICENSE](https://github.com/earth-mover/icechunk-stac/blob/main/LICENSE).
