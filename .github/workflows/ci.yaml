@@ -7,9 +7,6 @@ on:
   workflow_dispatch:
   # The release workflow runs this first and publishes only if it passes.
   workflow_call:
-    secrets:
-      ICECHUNK_REPO_TOKEN:
-        required: true
 
 permissions:
   contents: read
@@ -19,34 +16,50 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  # No released icechunk has spec-v3 repositories with spatial indexes yet (see
-  # "Requirements" in the README), so CI builds icechunk from this commit of the
-  # private fork. Bump it to test against a newer build.
-  ICECHUNK_REPO: earth-mover/private-icechunk-copy
-  ICECHUNK_REF: fa0389f18455ab702387e24a9c2bd97b23184700
   # Tool versions that ruff/mypy results are checked against.
   RUFF_VERSION: "0.17.6"
   MYPY_VERSION: "2.4.1"
 
 jobs:
+  # No released icechunk has spec-v3 repositories with spatial indexes yet (see
+  # "Requirements" in the README), so CI builds icechunk from the commit pinned in
+  # pyproject.toml ([tool.uv.sources]). Bump it there to test against a newer build.
   icechunk-wheel:
     name: Build icechunk wheel
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: pyproject.toml
+          sparse-checkout-cone-mode: false
+
+      - name: Read the icechunk pin
+        id: pin
+        run: |
+          python3 - <<'EOF' >> "$GITHUB_OUTPUT"
+          import re, tomllib
+          src = tomllib.load(open("pyproject.toml", "rb"))["tool"]["uv"]["sources"]["icechunk"]
+          repo = re.fullmatch(r"https://github\.com/([\w.-]+/[\w.-]+?)(?:\.git)?", src["git"])
+          assert repo and re.fullmatch(r"[0-9a-f]{40}", src["rev"]), src
+          print(f"repo={repo[1]}")
+          print(f"ref={src['rev']}")
+          print(f"dir={src['subdirectory']}")
+          EOF
+
       - name: Restore cached wheel
         id: cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: wheel
-          key: icechunk-wheel-${{ env.ICECHUNK_REF }}-manylinux_2_28-x86_64
+          key: icechunk-wheel-${{ steps.pin.outputs.ref }}-manylinux_2_28-x86_64
 
       - name: Check out icechunk
         if: steps.cache.outputs.cache-hit != 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: ${{ env.ICECHUNK_REPO }}
-          ref: ${{ env.ICECHUNK_REF }}
-          token: ${{ secrets.ICECHUNK_REPO_TOKEN }}
+          repository: ${{ steps.pin.outputs.repo }}
+          ref: ${{ steps.pin.outputs.ref }}
           path: icechunk
           persist-credentials: false
 
@@ -55,7 +68,7 @@ jobs:
         if: steps.cache.outputs.cache-hit != 'true'
         uses: PyO3/maturin-action@3e2bdf6ba6453a61e649744019b8a2d906c7eb38 # v1.51.0
         with:
-          working-directory: icechunk/icechunk-python
+          working-directory: icechunk/${{ steps.pin.outputs.dir }}
           args: --release --out ${{ github.workspace }}/wheel -i python3.12
           rust-toolchain: stable
           manylinux: 2_28

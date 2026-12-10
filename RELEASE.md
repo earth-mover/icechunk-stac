@@ -11,9 +11,6 @@
 
 ## One-time setup
 
-- Secret `ICECHUNK_REPO_TOKEN`: a fine-grained token with read access to the contents
-  of `earth-mover/private-icechunk-copy`. CI builds the icechunk wheel the tests need
-  from there (the commit is `ICECHUNK_REF` in `.github/workflows/ci.yaml`).
 - Trusted publishers on PyPI and TestPyPI for `icechunk-stac`: owner `earth-mover`,
   repository `icechunk-stac`, workflow `release.yaml`, environments `pypi` and
   `testpypi`.

@@ -23,7 +23,8 @@ classifiers = [
   "Typing :: Typed",
 ]
 # icechunk has no lower bound yet: the index and query API this package needs is
-# not in a released icechunk. See "Requirements" in the README.
+# not in a released icechunk. See "Requirements" in the README, and
+# [tool.uv.sources] below for the build this package is developed against.
 dependencies = ["icechunk", "pystac>=1.10", "zarr>=3.1.0", "numpy"]
 
 [project.optional-dependencies]
@@ -36,6 +37,13 @@ test = ["pytest", "xarray>=2025.07.1", "shapely>=2.0", "fastapi>=0.110", "httpx"
 Repository = "https://github.com/earth-mover/icechunk-stac"
 Issues = "https://github.com/earth-mover/icechunk-stac/issues"
 Changelog = "https://github.com/earth-mover/icechunk-stac/blob/main/CHANGELOG.md"
+
+# The icechunk build this package is developed and tested against: a commit on branch
+# `ic3-range-count` of the public repository (Icechunk 3 with spatial indexes). uv
+# builds it from source, which needs a Rust toolchain; CI reads the same pin. This
+# table does not reach the published metadata.
+[tool.uv.sources]
+icechunk = { git = "https://github.com/earth-mover/icechunk", rev = "43c321e8fe9a6f02ddfe088e04a56a396796908a", subdirectory = "icechunk-python" }
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/icechunk_stac"]
