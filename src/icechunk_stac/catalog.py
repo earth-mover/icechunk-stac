@@ -451,7 +451,7 @@ class Catalog:
         if not any(True for _ in group.array_keys()):
             raise ValueError(f"item {path!r} has no data arrays")
         kwargs.setdefault("chunks", None)
-        ds = xr.open_zarr(
+        ds: xr.Dataset = xr.open_zarr(
             self.session.store,
             group=path.lstrip("/"),
             consolidated=False,
@@ -459,7 +459,7 @@ class Catalog:
             **kwargs,
         )
         ds.attrs = {}
-        return cast("xr.Dataset", ds)
+        return ds
 
     # -- writing ---------------------------------------------------------------------
 
