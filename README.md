@@ -13,6 +13,15 @@ indexes, and spatial indexes (the `xz2` transform and `Intersects` queries). No
 released version of `icechunk` has these yet, so installing from PyPI alone does not
 give a working setup: `import icechunk_stac` raises an `ImportError` that says so.
 
+The build this package is developed and tested against is a commit on branch
+`ic3-range-count` of [earth-mover/icechunk](https://github.com/earth-mover/icechunk),
+pinned under `[tool.uv.sources]` in `pyproject.toml`. To install that build yourself
+(it compiles from source, so it needs a Rust toolchain):
+
+```sh
+pip install "icechunk @ git+https://github.com/earth-mover/icechunk@43c321e8fe9a6f02ddfe088e04a56a396796908a#subdirectory=icechunk-python"
+```
+
 ## Install
 
 ```sh
@@ -145,16 +154,23 @@ request, for hrefs that point back into your own routes.
 
 ## Development
 
-Install into an environment that already has a suitable `icechunk` build (see
-Requirements). `--no-deps` keeps the installer from replacing that build with a
-release from PyPI.
+With [uv](https://docs.astral.sh/uv/), `uv sync` builds the pinned `icechunk` (see
+Requirements) from source, which takes a few minutes the first time:
+
+```sh
+uv sync --extra test
+uv run pytest -q
+uv run examples/demo.py                          # 50,000 items
+uv run examples/demo.py --items 500000 --keep
+```
+
+With pip, install into an environment that already has a suitable `icechunk` build.
+`--no-deps` keeps the installer from replacing that build with a release from PyPI.
 
 ```sh
 pip install --no-deps -e .
 pip install pystac pytest xarray shapely fastapi httpx
 python -m pytest -q
-python examples/demo.py                          # 50,000 items
-python examples/demo.py --items 500000 --keep
 ```
 
 The demo builds a synthetic Sentinel-2 / Landsat catalog on local storage (a temp

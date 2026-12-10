@@ -15,8 +15,6 @@ permissions:
 jobs:
   ci:
     uses: ./.github/workflows/ci.yaml
-    secrets:
-      ICECHUNK_REPO_TOKEN: ${{ secrets.ICECHUNK_REPO_TOKEN }}
 
   build:
     name: Build distributions
